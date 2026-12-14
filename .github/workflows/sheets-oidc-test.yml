@@ -1,0 +1,37 @@
+name: Google Sheets OIDC test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sheets-oidc-test
+  cancel-in-progress: false
+
+jobs:
+  sheets-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Authenticate to Google with OIDC
+        id: google
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/679978111075/locations/global/workloadIdentityPools/github-galicia/providers/github
+          service_account: galicia-sheets@galiciaops.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/spreadsheets
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Append and read a synthetic row
+        env:
+          GOOGLE_SHEETS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          GOOGLE_SHEETS_TEST_ID: ${{ secrets.GOOGLE_SHEETS_TEST_ID }}
+        run: node src/test-sheets-oidc.js
