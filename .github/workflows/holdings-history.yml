@@ -1,8 +1,6 @@
 name: Holdings history
 
 on:
-  schedule:
-    - cron: '20 22 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -15,15 +13,26 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci
+      - name: Authenticate to Google with OIDC
+        id: google
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/679978111075/locations/global/workloadIdentityPools/github-galicia/providers/github
+          service_account: galicia-sheets@galiciaops.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/spreadsheets
+          create_credentials_file: false
+          export_environment_variables: false
       - run: npm run export:sheets
         env:
-          GOOGLE_SHEETS_ACCESS_TOKEN: ${{ secrets.GOOGLE_SHEETS_ACCESS_TOKEN }}
+          GOOGLE_SHEETS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           GOOGLE_SHEETS_ID: ${{ secrets.GOOGLE_SHEETS_ID }}
           GOOGLE_SHEETS_TAB: ${{ vars.GOOGLE_SHEETS_TAB }}
           GALICIA_DNI: ${{ secrets.GALICIA_DNI }}

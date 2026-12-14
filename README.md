@@ -50,7 +50,7 @@ Empty portfolios have not been verified; missing desktop tables, missing rows an
 
 ## Current limits
 
-This implementation targets the four-digit password flow posting to `/Users/Login`. The separate `/authentication/AuthenticationCredentials` flow for longer passwords is not implemented and is rejected before any request.
+This implementation targets password flow posting to `/Users/Login`. The separate `/authentication/AuthenticationCredentials` flow for longer passwords is not implemented and is rejected before any request.
 
 `DevicePrintAdaptive` remains as supplied in the form. The program does not fabricate browser information, execute bank JavaScript, solve challenges or bypass access controls. If browser telemetry, JavaScript-based SSO, CAPTCHA, MFA or another interactive step is mandatory, this HTTP flow may fail. A non-login redirect alone does not prove authentication; the protected endpoint responses must still pass HTTP and content-type checks.
 
@@ -73,15 +73,16 @@ Fecha | Ticker | Nominales / Cuotapartes | Último precio | Saldo valorizado | M
 
 Enable the Sheets API in a Google Cloud project and share only the target spreadsheet with a dedicated service account as Editor. Keep general access Restricted. Set `GOOGLE_SHEETS_ID` to the ID from the Sheet URL and supply a short-lived `GOOGLE_SHEETS_ACCESS_TOKEN` for that service account with the Sheets write scope (`https://www.googleapis.com/auth/spreadsheets`). Run `npm start` (equivalent to `npm run export:sheets`). It appends one row per returned position using the Buenos Aires date and preserves decimal strings. If that date is already in the tab, it skips the bank login and export.
 
-The GitHub Actions workflow runs daily at 19:20 Buenos Aires time (22:20 UTC) and supports manual runs. It installs dependencies and runs the export directly, without running tests. Configure these repository secrets under Settings → Secrets and variables → Actions:
+The GitHub Actions export workflow currently runs manually through `workflow_dispatch` only. The daily cron is paused until the first real export is validated. It installs dependencies and runs the export directly, without running tests. Configure these repository secrets under Settings → Secrets and variables → Actions:
 
 - `GALICIA_DNI`
 - `GALICIA_USUARIO`
 - `GALICIA_PASSWORD` (the login password, never the transaction password)
-- `GOOGLE_SHEETS_ACCESS_TOKEN` (a valid OAuth access token with the Sheets write scope)
 - `GOOGLE_SHEETS_ID`
 
-Optionally set the repository variable `GOOGLE_SHEETS_TAB`; the default is `Historial`. No GitHub environment or Google OIDC configuration is required. The workflow reads the access token directly from Secrets; it does not refresh it. Google access tokens expire, so unattended daily execution requires a separate token renewal mechanism. The workflow must be on the default branch for scheduled runs; GitHub can delay scheduled jobs.
+Optionally set the repository variable `GOOGLE_SHEETS_TAB`; the default is `Historial`. No GitHub environment is required. The workflow uses GitHub OIDC through `google-github-actions/auth@v3` to obtain a fresh access token for each execution, with the Sheets write scope. Do not store `GOOGLE_SHEETS_ACCESS_TOKEN` in GitHub Secrets; the export step receives the action's `access_token` output directly.
+
+The configured Workload Identity provider is `projects/679978111075/locations/global/workloadIdentityPools/github-galicia/providers/github` and the service account is `galicia-sheets@galiciaops.iam.gserviceaccount.com`. Configure provider trust and service account impersonation for the intended GitHub repository and branch. Enable the Sheets API and share the target spreadsheet with this service account as Editor.
 
 ### Synthetic test suite
 
