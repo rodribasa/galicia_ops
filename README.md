@@ -73,7 +73,7 @@ Fecha | Ticker | Nominales / Cuotapartes | Último precio | Saldo valorizado | M
 
 Enable the Sheets API in a Google Cloud project and share only the target spreadsheet with a dedicated service account as Editor. Keep general access Restricted. Set `GOOGLE_SHEETS_ID` to the ID from the Sheet URL and supply a short-lived `GOOGLE_SHEETS_ACCESS_TOKEN` for that service account with the Sheets write scope (`https://www.googleapis.com/auth/spreadsheets`). Run `npm start` (equivalent to `npm run export:sheets`). It appends one row per returned position using the Buenos Aires date and preserves decimal strings. If that date is already in the tab, it skips the bank login and export.
 
-The GitHub Actions export workflow currently runs manually through `workflow_dispatch` only. The daily cron is paused until the first real export is validated. It installs dependencies and runs the export directly, without running tests. Configure these repository secrets under Settings → Secrets and variables → Actions:
+The GitHub Actions export workflow is scheduled daily at 22:20 UTC (19:20 Buenos Aires time) once the workflow is on the repository's default branch. It can also run manually through `workflow_dispatch`. It installs dependencies and runs the export directly, without running tests. Configure these repository secrets under Settings → Secrets and variables → Actions:
 
 - `GALICIA_DNI`
 - `GALICIA_USUARIO`
