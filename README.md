@@ -58,12 +58,37 @@ The code is based on supplied HTML and JavaScript, not a verified bank API contr
 
 ## Tests
 
+### Recent trades
+
+`src/fetchMovements.js` queries `GET /bff/movements` using the `Skywalker`
+cookie from the authenticated session as a bearer token. The token stays in
+memory and is never printed; `GALICIA_ACCESS_TOKEN` is no longer required.
+If the HTTP login does not receive this cookie, the query fails explicitly.
+Token refresh is not implemented and live authentication remains unverified.
+
+`run-holdings.js` first queries and parses movements, then queries FIMA and
+securities holdings concurrently using the same login session. It returns
+`{movements, fima, holdings}` only when all queries succeed. Portfolio data is
+not printed by default; an explicit `print` callback can receive formatted JSON. Set
+`GALICIA_INVESTMENT_ACCOUNT`, `GALICIA_MOVEMENTS_INIT_DATE` and
+`GALICIA_MOVEMENTS_FINAL_DATE` (YYYY-MM-DD). Both dates are optional: omitted
+or empty values default independently to today minus 7 days for the start and
+today for the end, using the Buenos Aires calendar date. Explicit dates are
+preserved. Run `node src/run-holdings.js`.
+Errors produce a failing exit code; the session closes after all started queries
+settle. The Sheets exporter uses this runner for positions and, when configured, trades.
+
+`parseMovements` also accepts an already decoded response without a network request.
+It extracts purchases and sales only, using the instrument code as the ticker and
+the trade date rather than the settlement date. It keeps the operation ID for future
+deduplication without assuming that all instruments are stocks or bonds.
+
 ### Export to a private Google Sheet
 
 Run `npm run export:sheets -- --dry-run` to preview rows from a local `holdings.local.json`. It does not read credentials, contact Galicia, or write to Google Sheets. The local file is required; there is no built-in sample.
 The `--fixture` flag also enables this preview. The Git-ignored file contains parsed `{fima, holdings}` only, not raw HTTP responses or credentials.
 
-Previews use a synthetic FX rate unless you add `--live-fx`. Live exports use `1` for USD and the MEP midpoint in ARS per USD for ARS positions. The midpoint is the average of bid and ask from the latest complete `USDM_ARS` quote in DoltHub's `fx_rate` table on or before the snapshot date. If no complete quote is available, the export stops before logging in to Galicia.
+Previews use a synthetic FX rate unless you add `--live-fx`. Live exports use `1` for USD and the MEP midpoint in ARS per USD for ARS positions. The midpoint is the average of bid and ask from the latest complete `USDM_ARS` quote in DoltHub's `fx_rate` table on or before the snapshot date. If no valid quote is available, the holdings export stops.
 
 For a live export, use the dedicated `Historial` tab (or set `GOOGLE_SHEETS_TAB`) with these headers in row 1:
 
@@ -71,18 +96,73 @@ For a live export, use the dedicated `Historial` tab (or set `GOOGLE_SHEETS_TAB`
 Fecha | Ticker | Nominales / Cuotapartes | Último precio | Saldo valorizado | Moneda | Grupo | Nombre | Clase | FX
 ```
 
-Enable the Sheets API in a Google Cloud project and share only the target spreadsheet with a dedicated service account as Editor. Keep general access Restricted. Set `GOOGLE_SHEETS_ID` to the ID from the Sheet URL and supply a short-lived `GOOGLE_SHEETS_ACCESS_TOKEN` for that service account with the Sheets write scope (`https://www.googleapis.com/auth/spreadsheets`). Run `npm start` (equivalent to `npm run export:sheets`). It appends one row per returned position using the Buenos Aires date and preserves decimal strings. If that date is already in the tab, it skips the bank login and export.
+Enable the Sheets API in a Google Cloud project and share only the target spreadsheet with a dedicated service account as Editor. Keep general access Restricted. Set `GOOGLE_SHEETS_ID` to the ID from the Sheet URL and supply a short-lived `GOOGLE_SHEETS_ACCESS_TOKEN` for that service account with the Sheets write scope (`https://www.googleapis.com/auth/spreadsheets`). Run `npm start` (equivalent to `npm run export:sheets`). It appends one row per returned position using the Buenos Aires date and preserves decimal strings. If that date is already in the tab, it skips the holdings write. It skips bank login too when trades export is disabled.
 
-The GitHub Actions export workflow is scheduled daily at 22:20 UTC (19:20 Buenos Aires time) once the workflow is on the repository's default branch. It can also run manually through `workflow_dispatch`. It installs dependencies and runs the export directly, without running tests. Configure these repository secrets under Settings → Secrets and variables → Actions:
+The GitHub Actions export workflow is scheduled daily at 22:20 UTC (19:20 Buenos Aires time) once the workflow is on the repository's default branch. It can also run manually through `workflow_dispatch`. It installs dependencies and runs the export directly, without running tests. Manual runs accept optional `init_date` and `final_date` inputs in YYYY-MM-DD format for movements. Blank inputs and scheduled runs use today minus 7 days through today in Buenos Aires. These inputs do not change the snapshot date. With trades export enabled, new movements are still processed when the holdings snapshot already exists. Configure these repository secrets under Settings → Secrets and variables → Actions:
 
 - `GALICIA_DNI`
 - `GALICIA_USUARIO`
 - `GALICIA_PASSWORD` (the login password, never the transaction password)
+- `GALICIA_INVESTMENT_ACCOUNT` (investment account used by the movements query)
 - `GOOGLE_SHEETS_ID`
 
 Optionally set the repository variable `GOOGLE_SHEETS_TAB`; the default is `Historial`. No GitHub environment is required. The workflow uses GitHub OIDC through `google-github-actions/auth@v3` to obtain a fresh access token for each execution, with the Sheets write scope. Do not store `GOOGLE_SHEETS_ACCESS_TOKEN` in GitHub Secrets; the export step receives the action's `access_token` output directly.
 
 The configured Workload Identity provider is `projects/679978111075/locations/global/workloadIdentityPools/github-galicia/providers/github` and the service account is `galicia-sheets@galiciaops.iam.gserviceaccount.com`. Configure provider trust and service account impersonation for the intended GitHub repository and branch. Enable the Sheets API and share the target spreadsheet with this service account as Editor.
+
+### Append new trades
+
+`src/googleSheets/tradesSheets.js` appends parsed movements to the existing
+`trades` tab, with these exact headers in B3:L3:
+
+```text
+year | DCA month | day | ticker | portfolio | FX | price | quantity | comisions | pxq | trade_id
+```
+
+Set `GOOGLE_TRADES_SHEETS_ID` to the destination spreadsheet ID (separate from
+the holdings history spreadsheet), locally or as a repository secret. Share
+that spreadsheet with the existing export service account as Editor; no new
+credentials are needed. The workflow forwards this optional secret. With it
+set, `npm run export:sheets` loads the bank session once, appends new trades,
+and appends the holdings snapshot only if today's snapshot is missing. With
+it unset, only holdings are exported. The existing `--dry-run` previews holdings
+only and never writes trades.
+
+The module reads the existing rows before writing. `operationId` is saved as
+text in `trade_id`, including leading zeros. Existing IDs and repeated input
+IDs are skipped; conflicting copies of an incoming ID fail the batch. Manual
+rows without IDs are matched by year/month/day, ticker, signed quantity and
+currency (inferred from FX=1 for USD). Prices are intentionally excluded from
+this legacy match because the manual rows can contain different prices.
+Matching manual rows are left unchanged and skipped; ambiguous matches fail
+before any write. These legacy matches are conservative heuristics, not proof
+of identity. Populate accurate IDs manually to distinguish otherwise identical
+trades. No existing rows are overwritten or backfilled.
+
+ARS trades use the exact trade date's official `USD_ARS` midpoint from DoltHub
+`rbasa/macroeconomia`, table `fx_rate`: `(bid + ask) / 2`. Both sides must be
+present and positive. A missing date stops the batch; there is no fallback to
+another date. Quotes are loaded once per date and only for new trades. USD
+trades use FX=1. DD/MM/YYYY bank dates are converted to calendar components;
+sales use negative quantities. Values exceeding Sheets numeric precision are
+rejected rather than silently truncated. Source decimal strings remain intact
+in the movements query result.
+
+`portfolio` uses the existing `asset_portfolio!B4:C` lookup, with `PENDING` for
+unmapped tickers. Estimated commissions follow the recent Argentine equity
+rows: `price * ABS(quantity) * (0.0045 + 0.0007) * 1.21 / FX`, or 0.6292% of
+notional in USD. This is the same estimate applied to imported trades, not
+actual fees reported by the bank or a verified fee schedule for every
+instrument. New `pxq` formulas use `price / FX * quantity + commission`, avoiding
+the old rows' second FX division of a commission already expressed in USD.
+Both calculated columns contain formulas; existing formulas are not changed.
+
+Exports must run serially: the workflow's concurrency group does this for
+workflow runs, but simultaneous local/manual writers can still race between
+reading IDs and appending. A failed/uncertain append is not retried automatically;
+rerun to read stored IDs again. No trades or credentials are printed in logs.
+Tests use synthetic Sheets, DoltHub and bank responses; development does not
+perform live bank requests or actual Sheets writes.
 
 ### Synthetic test suite
 

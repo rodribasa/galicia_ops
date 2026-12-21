@@ -1,4 +1,4 @@
-import { fetchPairFx } from './fetchPairFx.js';
+import { fetchPairFx } from '../fetchPairFx.js';
 
 const headers = ['Fecha', 'Ticker', 'Nominales / Cuotapartes', 'Último precio', 'Saldo valorizado',
   'Moneda', 'Grupo', 'Nombre', 'Clase', 'FX'];

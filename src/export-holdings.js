@@ -1,8 +1,9 @@
 import { config } from 'dotenv';
 import { readFile } from 'node:fs/promises';
 import { runHoldings } from './run-holdings.js';
-import { buildHoldingsRows, createHoldingsSheet } from './holdingsSheets.js';
+import { buildHoldingsRows, createHoldingsSheet } from './googleSheets/holdingsSheets.js';
 import { fetchPairFx } from './fetchPairFx.js';
+import { createTradesSheet } from './googleSheets/tradesSheets.js';
 
 try {
   const useFixture = process.argv.includes('--fixture');
@@ -19,11 +20,25 @@ try {
       accessToken:process.env.GOOGLE_SHEETS_ACCESS_TOKEN,
       tab:process.env.GOOGLE_SHEETS_TAB || undefined
     });
-    if (await sheet.hasDate(date)) {
+    const tradesSheet = process.env.GOOGLE_TRADES_SHEETS_ID ? createTradesSheet({
+      spreadsheetId:process.env.GOOGLE_TRADES_SHEETS_ID,
+      accessToken:process.env.GOOGLE_SHEETS_ACCESS_TOKEN
+    }) : null;
+    const alreadyExported = await sheet.hasDate(date);
+    if (alreadyExported && !tradesSheet) {
       console.error(`Holdings already exported for ${date}; skipping bank login.`);
     } else {
-      await sheet.append(date, () => runHoldings({print:() => {}, reportProgress:console.error}));
-      console.error('Holdings snapshot sent to Google Sheets.');
+      const positions = await runHoldings({reportProgress:console.error});
+      if (tradesSheet) {
+        const {appended, skipped} = await tradesSheet.append(positions.movements);
+        console.error(`Trades export complete: ${appended} appended, ${skipped} skipped.`);
+      }
+      if (!alreadyExported) {
+        await sheet.append(date, async () => positions);
+        console.error('Holdings snapshot sent to Google Sheets.');
+      } else {
+        console.error(`Holdings already exported for ${date}; snapshot unchanged.`);
+      }
     }
   }
 } catch (error) {
