@@ -56,6 +56,108 @@ This implementation targets password flow posting to `/Users/Login`. The separat
 
 The code is based on supplied HTML and JavaScript, not a verified bank API contract. Login, redirects and cross-subdomain access have not been tested against the real bank. No live connection was made during implementation. A live test requires specific authorization.
 
+## Local Google Tasks authorization
+
+This separate command authorizes Google Tasks only. It does not access Galicia,
+list/create/update tasks, modify workflows, or configure GitHub Secrets.
+It requires macOS, Node.js and Apple's Swift command-line tools (the native
+helper uses Security.framework to write to Keychain without placing a token
+in a process argument).
+
+Pass the existing downloaded **desktop** OAuth client JSON as the only argument:
+
+```sh
+npm run tasks:auth -- "/Users/user/Downloads/google-tasks-desktop.json"
+```
+
+Replace that example path with your file's actual location outside this
+repository. The command reads it at runtime and never copies it into the
+project or displays its contents. Symlinks resolving inside the repository
+are rejected too. No `.env` variables or service-account credentials are used.
+
+The command binds an ephemeral port exclusively on `127.0.0.1` and opens the
+system browser on Google's official consent page. It requests only
+`https://www.googleapis.com/auth/tasks`, offline access and explicit consent,
+with fresh PKCE S256 and a random verified state. The callback expires after
+five minutes; Ctrl+C cancels it. The listener closes on success and failure.
+Only the fixed Google OAuth token endpoint receives the authorization code,
+verifier and client credentials. No Google Tasks API request is made.
+
+If Google returns a refresh token, a native helper receives it through stdin
+and stores it as a generic password in the macOS Keychain, with service
+`galicia-ops.google-tasks.oauth.testing` and account equal to the OAuth client ID.
+The same client uses one local credential slot; a newly returned refresh token
+updates that slot. The token is not printed, placed on the clipboard, passed
+in process arguments or environment variables, or saved to a token file.
+The helper's output is suppressed; the terminal confirms only whether a refresh
+token was saved. If Google returns no refresh token, the helper is not called
+and any existing Keychain credential is left untouched. A Keychain write can
+require a native macOS permission/unlock prompt.
+
+For an external OAuth app in **Testing** mode, the refresh token expires after
+**seven days** with this Tasks scope. This is separate from the shorter access
+token lifetime. See [Google's refresh-token expiration documentation](https://developers.google.com/identity/protocols/oauth2#expiration)
+and [desktop OAuth/PKCE documentation](https://developers.google.com/identity/protocols/oauth2/native-app).
+The definitive authorization for GitHub Actions will be performed separately
+before enabling a future Tasks workflow. Do not reuse or publish this testing
+credential as a GitHub Secret at this stage.
+
+Development tests use fictitious external client files, a local callback, and
+mocked browser, Google token responses and Keychain writes. They never open a
+real consent screen or write a real Keychain credential. No authorization was
+started during implementation.
+
+## Manual Google Tasks OAuth check (prepared only)
+
+`.github/workflows/tasks-oauth-check.yml` is a separate, manual-only
+`workflow_dispatch` check. There is no schedule, push or PR trigger. It uses
+Node.js 22, `npm ci`, and only `contents: read` repository permission; no OIDC,
+Swift, Keychain or bank integration is involved. Existing workflows and the
+local `tasks:auth` command are unchanged.
+
+The standalone command is:
+
+```sh
+npm run tasks:check
+```
+
+It reads the following environment values directly, without loading `.env`:
+
+| Future GitHub configuration | Name | Purpose |
+| --- | --- | --- |
+| Repository Secret | `GOOGLE_TASKS_CLIENT_ID` | OAuth client ID |
+| Repository Secret | `GOOGLE_TASKS_CLIENT_SECRET` | Matching OAuth client secret |
+| Repository Secret | `GOOGLE_TASKS_REFRESH_TOKEN` | Refresh token for that client/user |
+| Repository variable | `GOOGLE_TASKS_LIST_NAME` | Exact target title: `Vencimientos Galicia` |
+
+The workflow passes these values only to the check step, not dependency
+installation. No configuration or Secrets were created during implementation.
+Review the workflow and Google's OAuth publishing configuration first; the
+definitive authorization will be performed separately afterward. The existing
+Testing-mode refresh token still has the documented seven-day expiration.
+Do not execute the check with real credentials until that review is complete.
+
+`tasks:check` exchanges the refresh token at Google's official OAuth token
+endpoint for an access token used only in memory. Its only Tasks API method is
+[`tasklists.list`](https://developers.google.com/workspace/tasks/reference/rest/v1/tasklists/list).
+It follows every `nextPageToken`, requesting only list titles and the next-page
+token, then requires exactly one title equal to `GOOGLE_TASKS_LIST_NAME`.
+It does not fall back to the default list, read task contents, print list titles
+or IDs, or save tokens. Success prints only that authentication succeeded and
+exactly one target list was found.
+
+Failures use sanitized categories: `CONFIGURATION_MISSING`,
+`CREDENTIAL_REJECTED`, `API_ERROR`, `LIST_NOT_FOUND`, or `LIST_AMBIGUOUS`.
+No credentials, authorization headers or response bodies are logged. This
+check verifies authentication and list discovery only; **it does not verify
+write access** and never creates, edits or deletes tasks.
+
+`tests/tasks-check.test.mjs` uses synthetic environment values and mocked HTTP
+responses for success, pagination, ambiguous/missing targets, missing variables,
+rejected credentials and API errors. It can be run offline with
+`node --test tests/tasks-check.test.mjs`. No real login, credential refresh,
+remote workflow execution, Tasks write or bank request was performed.
+
 ## Tests
 
 ### Recent trades
@@ -155,7 +257,9 @@ notional in USD. This is the same estimate applied to imported trades, not
 actual fees reported by the bank or a verified fee schedule for every
 instrument. New `pxq` formulas use `price / FX * quantity + commission`, avoiding
 the old rows' second FX division of a commission already expressed in USD.
-Both calculated columns contain formulas; existing formulas are not changed.
+Commissions are calculated by the program and written as numeric USD values
+without rounding to display precision. `pxq` remains a Sheet formula; existing
+rows and formulas are not changed.
 
 Exports must run serially: the workflow's concurrency group does this for
 workflow runs, but simultaneous local/manual writers can still race between
@@ -163,6 +267,95 @@ reading IDs and appending. A failed/uncertain append is not retried automaticall
 rerun to read stored IDs again. No trades or credentials are printed in logs.
 Tests use synthetic Sheets, DoltHub and bank responses; development does not
 perform live bank requests or actual Sheets writes.
+
+### Credit card settlement dates
+
+`src/fetchCreditCards.js` starts the read-only cards module. Call
+`fetchCreditCards(session)` with the in-memory session returned by `login`.
+It queries only the observed `GET /bff/overview/cards` endpoint with the
+Skywalker bearer token and the cards origin. The existing login still opens
+Investments; its token's compatibility with the cards endpoint has not been
+tested live. A missing token, failed HTTP response or unsupported response
+stops the query without exposing bank response bodies.
+
+`parseCreditCards(payload)` can parse a decoded overview without making a
+request. Each result contains `brand`, `lastFour`, `closingDates`,
+`statementDueDates` and `totalPayment`. Both date objects preserve the source's `previous`,
+`current` and `next` keys as ISO strings; absent dates remain null. `next`
+matches the next closing/due dates observed on the cards screen. Keep
+`current` and `previous` distinct; no cycle identifier is inferred from them.
+Last four digits are display references, not guaranteed unique card IDs.
+
+The module excludes full card/account numbers, owner names and all unselected
+fields. `totalPayment.ARS` and `.USD` come only from the overview's
+`settlement_total_payment` currency/amount entries. Decimal strings are preserved;
+numeric inputs are returned as strings, and missing amounts remain null.
+Minimum payments and accumulated consumption are not substituted. The totals'
+association with a particular cycle is not confirmed: do not assume they are
+the final amounts for the upcoming due date. No cycle identifier is inferred.
+
+Run the local card-task synchronization with the existing Galicia credentials
+and the Google Tasks environment variables described above:
+
+```sh
+node src/run-cards.js
+# Equivalent: npm run cards:sync
+```
+
+This command now **writes to Google Tasks**. The old `cards:print` npm script
+was replaced with `cards:sync` to make that behavior explicit. It logs in once,
+queries `fetchCreditCards(session)`, closes the bank session in `finally`, and
+passes only parsed card data to `src/googleTasks/cardTasks.js`. Card details and
+amounts are no longer printed. Only progress and created/updated/unchanged
+counts are reported. No workflow invokes this synchronization automatically.
+The shared login still performs its existing Investments SSO handoff; this
+runner does not query holdings or investment movements.
+
+`syncCardTasks(cards, {env})` uses `GOOGLE_TASKS_CLIENT_ID`,
+`GOOGLE_TASKS_CLIENT_SECRET`, `GOOGLE_TASKS_REFRESH_TOKEN` and
+`GOOGLE_TASKS_LIST_NAME` (set to `Vencimientos Galicia`). It shares OAuth and
+exact list discovery with the read-only `tasks:check` command, which still
+only calls `tasklists.list` and performs no writes. It does not launch consent
+or read the local Keychain automatically. No credentials were configured or
+real authorization performed during implementation.
+
+For each Visa/Mastercard, synchronization manages these pending task titles:
+
+- `Vencimiento GGAL TC Visa` / `Vencimiento GGAL TC Mastercard`, dated with
+  `statementDueDates.next`, with `Monto en ARS` and `Monto en USD` notes from
+  `settlement_total_payment`. Missing amounts stay `No informado`, not zero.
+- `Cierra TC GGAL Visa` / `Cierra TC GGAL Mastercard`, dated with
+  `closingDates.next`.
+
+Dates are sent as RFC3339 midnight UTC strings; Google Tasks stores their date
+component only, without a time-of-day reminder. Overview totals are displayed
+as reported; association of these totals with the upcoming settlement cycle
+remains unconfirmed and no future payment amount is estimated.
+
+Synchronization reads every page of pending tasks only (`showCompleted=false`,
+`showHidden=false`, `showDeleted=false`). It matches solely by task title,
+ignoring capitalization and surrounding whitespace. Existing dates, card
+references, managed notes and cycle keys are not matching criteria. When one
+pending task has the target name, its date and amounts are updated in place;
+when none exists, a new pending task is created. Unchanged tasks are not
+patched. Completed tasks are neither matched nor modified: a completed task
+with that title does not prevent creating a new pending one. A new cycle
+updates the same pending pair if they are still pending.
+
+A managed notes block holds the generated details; notes outside that block
+are preserved. Older cycle-based notes blocks are replaced on the matched
+pending task rather than used as identifiers. For unmarked matching tasks,
+old `Monto en ARS`/`Monto en USD` lines are replaced and unrelated notes kept.
+The canonical title is restored when its capitalization differs.
+
+More than one pending match for the same name stops the batch before writes,
+as do multiple cards of the same brand (their requested task names would
+collide), unsupported brands or missing next closing/due dates. The complete
+batch is planned before writing, but Google Tasks writes are not transactional.
+Run this command serially; simultaneous writers can race between reading and
+insertion. Writes are not retried automatically. After a partial failure, rerun
+to reread pending names and finish remaining updates. No real bank or Tasks
+writes were performed in development; tests use invented responses only.
 
 ### Synthetic test suite
 
