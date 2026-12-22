@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node src/export-holdings.js",
     "holdings:print": "node src/run-holdings.js",
-    "cards:print": "node src/run-cards.js",
+    "cards:sync": "node src/run-cards.js",
     "tasks:auth": "node src/tasks-auth.js",
     "tasks:check": "node src/tasks-check.js",
     "export:sheets": "node src/export-holdings.js",

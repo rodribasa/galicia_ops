@@ -1,29 +1,40 @@
-const endpoint = 'https://bff-tituconsultas-tico-tituconsultas.bff.bancogalicia.com.ar/bff/movements';
+/**
+ * Read investment purchases and sales for a requested date range.
+ * - Send GET /bff/movements with the session's Skywalker bearer token.
+ * - Keep only the source Compra and Venta operations.
+ * - Return parsed trades without printing or saving bank data.
+ *
+ * This endpoint is separate from session.query. Complete history coverage is not confirmed.
+ */
+const endpoint =
+  'https://bff-tituconsultas-tico-tituconsultas.bff.bancogalicia.com.ar/bff/movements';
 const tradeSides = new Map([['Compra', 'buy'], ['Venta', 'sell']]);
 
 /**
- * Investment trade client used by the holdings CLI.
- * The bearer token comes from the in-memory session Skywalker cookie. The bank request
- * contract is unverified.
+ * @typedef {object} InvestmentTrade
+ * @property {string} operationId Source idOperacion. No uniqueness check is performed here.
+ * @property {string} ticker Source codigoEspecie with spaces removed at each end.
+ * @property {string} date Source fechaConcertacion. This is not the settlement date.
+ * @property {string} currency Source currency label.
+ * @property {string} price Source price as a decimal string.
+ * @property {string} quantity Source quantity as a decimal string.
+ * @property {'buy'|'sell'} side Compra maps to buy. Venta maps to sell.
  */
 
+
 /**
- * Parse a decoded {data: {movements: [...]}} response without making requests.
- * Only exact "Compra" and "Venta" operations are included; income and other
- * operation types are skipped. An empty movements array returns an empty array.
+ * Parse purchases and sales from an already decoded response.
  *
- * Output fields map from idOperacion, codigoEspecie, fechaConcertacion, moneda,
- * precio and cantidad. The date is the trade date, not the settlement date.
- * Only the ticker is trimmed. Price and quantity are returned as strings;
- * existing decimal strings retain their precision, while numeric inputs have
- * already been subject to JavaScript number precision before parsing.
- * No sorting, deduplication, currency conversion or instrument classification
- * is performed. Any incomplete purchase/sale rejects the entire response.
+ * Require data.movements to be an array without reported response errors.
+ * Ignore operation types other than the exact labels Compra and Venta.
+ * Retain input order. Do not sort, deduplicate, merge, or classify the instruments.
+ * Only the ticker is trimmed. Dates and currency labels keep their source values.
+ * Keep existing decimal strings unchanged. Convert numeric amounts with String.
+ * Numeric inputs already have JavaScript number precision before this function runs.
  *
- * @param {object} payload Decoded bank response (never logged here).
- * @returns {Array<{operationId: string, ticker: string, date: string,
- *   currency: string, price: string, quantity: string, side: 'buy'|'sell'}>}
- * @throws {Error} If the envelope contains errors or a trade is incomplete.
+ * @param {object} payload Decoded movements response. Do not print or persist it.
+ * @returns {InvestmentTrade[]} Parsed trades. An empty source array gives an empty result.
+ * @throws {Error} If the response contains errors or a selected trade has incomplete fields.
  */
 export function parseMovements(payload) {
   const movements = payload?.data?.movements;
@@ -39,6 +50,7 @@ export function parseMovements(payload) {
     const {idOperacion, codigoEspecie, fechaConcertacion, moneda, precio, cantidad} = movement;
     if (![idOperacion, codigoEspecie, fechaConcertacion, moneda].every(value =>
       typeof value === 'string' && value.trim()) ||
+      // Accept finite numbers or full decimal strings, with an optional minus sign.
       ![precio, cantidad].every(value =>
         (typeof value === 'number' && Number.isFinite(value)) ||
         (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value)))) {
@@ -58,24 +70,31 @@ export function parseMovements(payload) {
 }
 
 /**
- * Fetch and parse investment purchases/sales for a caller-supplied date range.
- * Sends one GET with account/dates as query parameters and a bearer token in
- * the Authorization header. Rejects redirects and uses a 30-second timeout;
- * there are no retries, pagination, login, token refresh, storage or logging.
+ * Query one investment account for purchases and sales.
  *
- * Dates are checked for YYYY-MM-DD shape and ordering only, not calendar
- * validity. The endpoint's range inclusivity and coverage are unverified.
+ * Read the Skywalker token from the local session. Do not request a new token.
+ * Send account and dates as query parameters. Send the token only in the bearer header.
+ * Reject redirects and stop after 30 seconds. Do not retry or request extra pages.
  *
- * @param {object} session Authenticated session returned by login.
- * @param {object} options
- * @param {string} options.investmentAccount Digits-only investment account.
- * @param {string} [options.initDate] YYYY-MM-DD; defaults to today minus 7 days.
- * @param {string} [options.finalDate] YYYY-MM-DD; defaults to today in Buenos Aires.
- * @returns {Promise<Array<{operationId: string, ticker: string, date: string,
- *   currency: string, price: string, quantity: string, side: 'buy'|'sell'}>>}
- * @throws {Error} For invalid arguments, network/HTTP/JSON or parsing failures.
+ * Each missing, null, or empty date gets its own default.
+ * Use today's Buenos Aires date for finalDate and today minus seven days for initDate.
+ * An explicit finalDate does not change the default initDate.
+ * Check explicit dates for YYYY-MM-DD format and order, not calendar validity.
+ * Date inclusivity and complete history coverage are not confirmed.
+ *
+ * @param {import('./login.js').BankSession} session Open session with the Skywalker cookie.
+ * @param {object} options Requested account and dates.
+ * @param {string} options.investmentAccount Investment account containing digits only.
+ * @param {string} [options.initDate] Start date. Default: today minus seven days in Buenos Aires.
+ * @param {string} [options.finalDate] End date. Default: today in Buenos Aires.
+ * @returns {Promise<InvestmentTrade[]>} Parsed trades. No response data is printed.
+ * @throws {Error} If arguments or authentication are missing, or the HTTP/JSON/parser step fails.
  */
-export async function fetchMovements(session, {investmentAccount, initDate, finalDate}) {
+export async function fetchMovements(session, {
+  investmentAccount,
+  initDate,
+  finalDate
+}) {
   if (initDate == null || initDate === '' || finalDate == null || finalDate === '') {
     const today = new Intl.DateTimeFormat('sv-SE', {
       timeZone:'America/Argentina/Buenos_Aires'
@@ -85,6 +104,7 @@ export async function fetchMovements(session, {investmentAccount, initDate, fina
     if (initDate == null || initDate === '') initDate = weekAgo.toISOString().slice(0, 10);
     if (finalDate == null || finalDate === '') finalDate = today;
   }
+  // Require only account digits and full YYYY-MM-DD dates. Compare date order as ISO text.
   if (!/^\d+$/.test(investmentAccount ?? '') ||
       ![initDate, finalDate].every(date => /^\d{4}-\d{2}-\d{2}$/.test(date)) || initDate > finalDate) {
     throw new Error('Investment movements require an account and a valid date range');
@@ -93,7 +113,9 @@ export async function fetchMovements(session, {investmentAccount, initDate, fina
   const cookies = await session.cookies();
   const accessToken = cookies.find(cookie => cookie.key === 'Skywalker')?.value;
   if (!accessToken?.trim()) {
-    throw new Error('Investment login session has no Skywalker cookie; movements authentication is unavailable');
+    throw new Error(
+      'Investment login session has no Skywalker cookie; movements authentication is unavailable'
+    );
   }
 
   const url = new URL(endpoint);
