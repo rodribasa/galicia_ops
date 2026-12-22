@@ -21,7 +21,7 @@ const holdingsPaths = new Set(['/inversiones/CompletarDataFIMA', '/inversiones/C
 /**
  * @typedef {object} BankSession
  * @property {function(): Promise<import('tough-cookie').Cookie[]>} cookies
- *   Cookies valid for the Investments origin.
+ *   Cookies valid for the selected session origin.
  * @property {function(string): Promise<string>} query
  *   POST an allowed holdings path and return JSON text.
  * @property {function(): Promise<void>} close
@@ -36,21 +36,26 @@ const holdingsPaths = new Set(['/inversiones/CompletarDataFIMA', '/inversiones/C
  * Forward tokenML only to the observed SSO endpoint. Require the expected form method and target.
  * Accept redirects only on the Online Banking and Investments origins.
  * Each request has a 30-second timeout. No page script runs.
- * Clear cookies if login fails. Return only after the expected landing page is confirmed.
+ * Clear cookies if login fails. By default, confirm the Investments landing page.
+ * With openInvestments false, return after the login response passes the access checks.
  * The later holdings queries still check their protected responses.
  *
  * @param {string} dni Login document number.
  * @param {string} username Login user name.
  * @param {string} password Login password. Never supply the transaction password.
- * @param {object} [options] HTTP options.
+ * @param {object} [options] Login options.
  * @param {typeof fetch} [options.transport=fetch] HTTP request implementation.
+ * @param {boolean} [options.openInvestments=true]
+ *   Open Investments SSO. Set false for Online Banking queries such as loans.
  * @returns {Promise<BankSession>} Session with local cookies, holdings queries, and cleanup.
  * @throws {Error} If credentials are missing or the login/SSO response is unsupported.
  * @throws {Error} If HTTP access fails or an interactive challenge prevents confirmation.
  */
 
 
-export async function login(dni, username, password, {transport = fetch} = {}) {
+export async function login(dni, username, password, {
+  transport = fetch, openInvestments = true
+} = {}) {
   if (![dni, username, password].every(value => typeof value === 'string' && value.trim())) {
     throw new Error('Missing dni, username or password');
   }
@@ -102,6 +107,10 @@ export async function login(dni, username, password, {transport = fetch} = {}) {
     if (!response.ok || /login|challenge|captcha|mfa|otp/i.test(finalPath) ||
         result('input[type="password"], #form1, iframe[src*="captcha"]').length) {
       throw new Error('HTTP login not confirmed; the bank may require an interactive check');
+    }
+    // Loan queries need Online Banking only. Do not start Investments SSO.
+    if (!openInvestments) {
+      return createSession(request, jar, {loginUrl:response.url, openInvestments:false});
     }
     const investmentsUrl = investmentsOrigin + '/inversiones/inicio';
     if (new URL(response.url).origin !== investmentsOrigin || finalPath !== '/inversiones/inicio') {
@@ -195,16 +204,18 @@ function describeLocation(value, base) {
  * @param {import('tough-cookie').CookieJar} jar In-memory session cookies.
  * @param {object} [options] Login diagnostics.
  * @param {string} [options.loginUrl] Login landing URL. Diagnostics remove private URL parts.
+ * @param {boolean} [options.openInvestments=true]
+ *   Select Investments cookies and enable holdings queries. False selects Online Banking cookies.
  * @returns {BankSession} Interface used by the callers. Do not log its cookies.
  */
-export function createSession(request, jar, {loginUrl} = {}) {
+export function createSession(request, jar, {loginUrl, openInvestments = true} = {}) {
   let closed = false;
   return {
     /**
-     * Get cookies valid for the Investments origin. The result can include Skywalker.
+     * Get cookies valid for the selected origin. The result can include Skywalker.
      * @returns {Promise<import('tough-cookie').Cookie[]>} Local cookies. Do not print or persist them.
      */
-    cookies: () => jar.getCookies(investmentsOrigin),
+    cookies: () => jar.getCookies(openInvestments ? investmentsOrigin : bankOrigin),
     /**
      * POST one allowed holdings path with the session cookies.
      * Reject redirects, non-200 status codes, and non-JSON content types.
@@ -213,7 +224,7 @@ export function createSession(request, jar, {loginUrl} = {}) {
      * @throws {Error} If the session is closed or the path, response, or body read is invalid.
      */
     async query(path) {
-      if (closed || !holdingsPaths.has(path)) throw new Error(
+      if (closed || !openInvestments || !holdingsPaths.has(path)) throw new Error(
         'Query outside scope or session closed'
       );
       let response;

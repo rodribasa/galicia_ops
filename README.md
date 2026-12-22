@@ -382,3 +382,48 @@ npm test
 The `transport` option to `login`, and `startSession` and `print` options to the runner, let tests replace network and terminal output. Normal execution supplies none of these.
 
 Only the two holdings endpoints are allowed through `session.query`. Authentication state stays in memory. Keep terminal output local and do not commit or share raw bank responses, credentials or cookies. Never request or use a transaction password.
+
+### Loan reminder
+
+Run `npm run loan:sync` to read the active loan's next installment date
+and synchronize `Vencimiento Prestamo <group>` in the configured Tasks list.
+The bank response supplies the loan type at runtime.
+This command writes to Google Tasks. It uses the same `GALICIA_*` secrets,
+`GOOGLE_TASKS_CLIENT_ID`, `GOOGLE_TASKS_CLIENT_SECRET`,
+`GOOGLE_TASKS_REFRESH_TOKEN`, and `GOOGLE_TASKS_LIST_NAME` configuration as cards.
+No additional secret is required.
+
+`fetchLoan.js` queries the observed HTTPS `/bff/loans/actives` endpoint.
+The loan runner skips Investments SSO and uses Online Banking session cookies.
+It requires exactly one active loan, reads its `group` for the title, and reads
+`nextInstallment.dueDate` as DD/MM/YYYY. Missing, invalid, or multiple loans
+stop the run before Tasks writes. Managed task notes include the installment number,
+reported formatted installment amount, installment amount with its unit, TNA (%),
+formatted outstanding balance, and numeric outstanding balance. Missing fields show
+`No informado`; no amounts are inferred or converted. Loan/account identifiers
+are excluded. The query function prints no response data. The implementation uses
+the existing Skywalker token and does not copy browser/WAF cookies or fabricate
+browser headers.
+
+The reminder matches pending titles without letter case or surrounding spaces.
+An existing pending reminder gets its date and managed notes updated. Otherwise,
+a new pending reminder is created. Completed tasks remain unchanged. Multiple
+pending matches stop the run before any write. Personal notes outside the
+`[Galicia Ops]` block remain unchanged. Card and loan reminders share this
+implementation in `src/googleTasks/taskSync.js`. Writes are not transactional;
+do not run simultaneous local and workflow writers for the same reminder.
+
+`.github/workflows/loan-tasks-sync.yml` checks the local calendar date
+daily at 02:15 UTC (23:15 on the previous Buenos Aires calendar day).
+Only the last calendar day of the month runs the bank/Tasks step, including
+weekends and holidays. `src/helpers/last-month-day.js` handles months with 28, 29, 30,
+or 31 days. The check makes no external requests and receives no credentials.
+GitHub scheduled jobs can be delayed and do not guarantee an exact execution time.
+
+Manual `workflow_dispatch` runs bypass the calendar gate and synchronize the
+reminder immediately. Scheduled execution requires the workflow on the default
+branch. The workflow uses `contents: read`, Node.js 22, and `npm ci`; credentials
+are passed only to the synchronization step. Existing workflows are unchanged.
+Review the Google OAuth publishing configuration and definitive credentials
+before enabling the workflow. No live bank/Tasks check or remote workflow run
+was performed during implementation; automated tests use synthetic responses.

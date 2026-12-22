@@ -1,0 +1,42 @@
+name: Loan reminder
+
+on:
+  schedule:
+    # Check daily at 23:15 Buenos Aires. Query Galicia only on the last calendar day.
+    - cron: '15 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: loan-tasks-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Check the last calendar day of the month
+        id: calendar
+        if: github.event_name == 'schedule'
+        run: node src/helpers/last-month-day.js >> "$GITHUB_OUTPUT"
+      - name: Synchronize pending loan reminder
+        if: github.event_name == 'workflow_dispatch' || steps.calendar.outputs.should_run == 'true'
+        run: npm run loan:sync
+        env:
+          GALICIA_DNI: ${{ secrets.GALICIA_DNI }}
+          GALICIA_USUARIO: ${{ secrets.GALICIA_USUARIO }}
+          GALICIA_PASSWORD: ${{ secrets.GALICIA_PASSWORD }}
+          GOOGLE_TASKS_CLIENT_ID: ${{ secrets.GOOGLE_TASKS_CLIENT_ID }}
+          GOOGLE_TASKS_CLIENT_SECRET: ${{ secrets.GOOGLE_TASKS_CLIENT_SECRET }}
+          GOOGLE_TASKS_REFRESH_TOKEN: ${{ secrets.GOOGLE_TASKS_REFRESH_TOKEN }}
+          GOOGLE_TASKS_LIST_NAME: ${{ vars.GOOGLE_TASKS_LIST_NAME }}
