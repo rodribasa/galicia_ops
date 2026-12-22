@@ -307,7 +307,11 @@ was replaced with `cards:sync` to make that behavior explicit. It logs in once,
 queries `fetchCreditCards(session)`, closes the bank session in `finally`, and
 passes only parsed card data to `src/googleTasks/cardTasks.js`. Card details and
 amounts are no longer printed. Only progress and created/updated/unchanged
-counts are reported. No workflow invokes this synchronization automatically.
+counts are reported. The separate `cards-tasks-sync.yml` workflow runs it every
+Sunday at 23:00 in Buenos Aires (Monday 02:00 UTC, cron `0 2 * * 1`). It also
+supports manual `workflow_dispatch` and has no push/PR trigger. Scheduled runs
+use the workflow on the repository's default branch, so commit and push this
+configuration there before expecting automatic execution.
 The shared login still performs its existing Investments SSO handoff; this
 runner does not query holdings or investment movements.
 
@@ -318,6 +322,16 @@ exact list discovery with the read-only `tasks:check` command, which still
 only calls `tasklists.list` and performs no writes. It does not launch consent
 or read the local Keychain automatically. No credentials were configured or
 real authorization performed during implementation.
+
+For manual execution on GitHub Actions, use **Actions > Credit card reminders >
+Run workflow** after reviewing the OAuth publishing configuration and providing
+the definitive credentials. The workflow uses the three existing `GALICIA_*`
+login secrets, the three `GOOGLE_TASKS_*` OAuth secrets, and the repository
+variable `GOOGLE_TASKS_LIST_NAME`. Credentials are available only to the sync
+step. It uses Node.js and npm, without OIDC, Swift or Keychain. A concurrency
+group prevents overlapping executions of this workflow. The read-only
+`tasks-oauth-check.yml` and the holdings workflow remain unchanged. No remote
+execution or real task write was performed during this change.
 
 For each Visa/Mastercard, synchronization manages these pending task titles:
 

@@ -1,0 +1,37 @@
+name: Credit card reminders
+
+on:
+  schedule:
+    # Sunday 23:00 in Buenos Aires is Monday 02:00 UTC.
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cards-tasks-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Synchronize pending card reminders
+        run: npm run cards:sync
+        env:
+          GALICIA_DNI: ${{ secrets.GALICIA_DNI }}
+          GALICIA_USUARIO: ${{ secrets.GALICIA_USUARIO }}
+          GALICIA_PASSWORD: ${{ secrets.GALICIA_PASSWORD }}
+          GOOGLE_TASKS_CLIENT_ID: ${{ secrets.GOOGLE_TASKS_CLIENT_ID }}
+          GOOGLE_TASKS_CLIENT_SECRET: ${{ secrets.GOOGLE_TASKS_CLIENT_SECRET }}
+          GOOGLE_TASKS_REFRESH_TOKEN: ${{ secrets.GOOGLE_TASKS_REFRESH_TOKEN }}
+          GOOGLE_TASKS_LIST_NAME: ${{ vars.GOOGLE_TASKS_LIST_NAME }}
