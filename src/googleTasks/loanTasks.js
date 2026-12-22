@@ -6,6 +6,21 @@
 import { syncPendingTasks } from './taskSync.js';
 
 /**
+ * Display a parsed decimal with Argentine separators and at least two decimal places.
+ * Keep significant fractional digits. Use strings to avoid numeric precision loss.
+ * @param {string|null|undefined} value Decimal text with a point as its source separator.
+ * @returns {string} Grouped amount, or No informado when absent.
+ */
+function formatAmount(value) {
+  if (value == null) return 'No informado';
+  const [integer, fraction = ''] = value.split('.');
+  // Insert a dot before each group of three digits, except at the start.
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const decimals = fraction.replace(/0+$/, '').padEnd(2, '0');
+  return `${grouped},${decimals}`;
+}
+
+/**
  * Prepare the loan reminder without sending requests.
  * @param {import('../fetchLoan.js').Loan} loan Parsed installment date.
  * @returns {import('./taskSync.js').DesiredTask[]} One reminder at midnight UTC.
@@ -25,14 +40,14 @@ export function buildLoanTasks(loan) {
   }
   const shown = value => value == null ? 'No informado' : value;
   const amountInUnits = loan.totalAmountSpecie == null ? 'No informado' :
-    `${loan.totalAmountSpecie} ${shown(loan.currencyEspecieQuotationDescription)}`;
+    `${formatAmount(loan.totalAmountSpecie)} ${shown(loan.currencyEspecieQuotationDescription)}`;
   const details = [
     `Cuota: ${shown(loan.installmentNumber)}`,
     `Importe de la cuota: ${shown(loan.totalAmountFormated)}`,
     `Importe en unidades: ${amountInUnits}`,
     `TNA: ${loan.tna == null ? 'No informado' : `${loan.tna}%`}`,
-    `Saldo pendiente (formateado): ${shown(loan.remainingAmountFormated)}`,
-    `Saldo pendiente: ${shown(loan.remainingAmount)}`
+    `Saldo pendiente: ${shown(loan.remainingAmountFormated)}`,
+    `Saldo pendiente: ${formatAmount(loan.remainingAmount)}`
   ].join('\n');
   return [{
     title:`Vencimiento Prestamo ${group.trim()}`,
