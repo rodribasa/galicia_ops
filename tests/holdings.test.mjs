@@ -12,7 +12,13 @@ const securitiesHtml = `
     <div class="table-detail"><strong>DEMO</strong><div class="column-description">Synthetic &amp; stock</div></div>
     <div class="table-detail">9.007.199.254.740.993,2500</div>
     <div class="table-detail"><div>$ 1.234,50</div><div>2%</div><div>$ 900,00</div></div>
-    <div class="table-detail">10%</div>
+    <div class="table-detail">
+      $ 100,00
+      <div class="ellip column-description">
+        <span class="glyphicon glyphicon-arrow-up"></span>
+        <span>10%</span>
+      </div>
+    </div>
     <div class="dropdown"><div class="table-detail">$ 50.000,00</div><div><button>Actions</button></div></div>
   </div>
 </div>`;
@@ -43,7 +49,7 @@ test('extracts hidden desktop holdings, preserves precision and excludes mobile/
 });
 
 test('exports PPC and bank return separately from daily variation after FX', () => {
-  const holdings = parseHoldings(securitiesResponse.replace('10%', '-3,50%').replaceAll('Acciones', 'Bonos'));
+  const holdings = parseHoldings(securitiesResponse.replace('$ 100,00', '-$ 35,00').replace('10%', '-3,50%').replaceAll('Acciones', 'Bonos'));
   const {headers, values} = buildHoldingsRows('2026-01-01', {holdings, fima:expectedFima}, 1200);
   assert.deepEqual(headers.slice(9), ['FX', 'PPC', 'Rendimiento Galicia']);
   assert.deepEqual(values[0].slice(9), [1200, '', '']);

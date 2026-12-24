@@ -71,11 +71,15 @@ export function parseHoldings(response) {
         throw new Error('Incomplete stock or bond holding row');
       }
       const prices = cells.eq(2).children();
+      // The return cell also contains a monetary amount. Keep only the percentage.
+      const returnCell = cells.eq(3);
+      const percentage = returnCell.children('.column-description');
+      const reportedReturn = (percentage.length ? percentage : returnCell).text().trim();
       positions.push({
         ticker, name, group, quantity,
         price:prices.first().text().trim() || null,
         ppc:prices.eq(2).text().trim() || null,
-        rendimiento:cells.eq(3).text().trim() || null,
+        rendimiento:/^[+-]?[\d.,]+\s*%$/.test(reportedReturn) ? reportedReturn : null,
         marketValue:cells.eq(4).find('.table-detail').first().text().trim() || null
       });
     });
