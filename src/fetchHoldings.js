@@ -77,6 +77,8 @@ export function parseHoldings(response) {
         ticker, name, group, quantity,
         price:prices.first().text().trim() || null,
         ppc:prices.eq(2).text().trim() || null,
+        // Accept an optional sign and peso prefix, dot grouping and a decimal comma.
+        // Reject percentages and placeholders so they cannot be exported as money.
         rendimiento:/^[+-]?\s*(?:\$|ARS)?\s*\d[\d.]*(?:,\d+)?$/.test(amount) ? amount : null,
         marketValue:cells.eq(4).find('.table-detail').first().text().trim() || null
       });
