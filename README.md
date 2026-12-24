@@ -40,7 +40,7 @@ npm run holdings:print
 
 ## Extracted positions
 
-Stock and bond positions contain `ticker`, `name`, `group`, `quantity`, `price` and `marketValue`. The stock/bond layout follows the supplied response: desktop rows only, including hidden desktop rows; mobile and drawer copies are excluded. Names come from the description cell, quantities from the quantity cell, prices from the first price subcolumn and market values from the balance cell. Distinct rows remain distinct; positions are not merged by ticker or across accounts.
+Stock and bond positions contain `ticker`, `name`, `group`, `quantity`, `price`, `ppc`, `rendimiento` and `marketValue`. The stock/bond layout follows the supplied response: desktop rows only, including hidden desktop rows; mobile and drawer copies are excluded. Names come from the description cell, quantities from the quantity cell, prices from the first price subcolumn and market values from the balance cell. Distinct rows remain distinct; positions are not merged by ticker or across accounts.
 
 Quantities and monetary values remain strings in the source format (for example, `"1.234,5000"` and `"$ 1.234,50"`). No conversion to JavaScript numbers or inferred decimal precision occurs. Missing prices and market values are null.
 
@@ -195,8 +195,10 @@ Previews use a synthetic FX rate unless you add `--live-fx`. Live exports use `1
 For a live export, use the dedicated `Historial` tab (or set `GOOGLE_SHEETS_TAB`) with these headers in row 1:
 
 ```text
-Fecha | Ticker | Nominales / Cuotapartes | Último precio | Saldo valorizado | Moneda | Grupo | Nombre | Clase | FX
+Fecha | Ticker | Nominales / Cuotapartes | Último precio | Saldo valorizado | Moneda | Grupo | Nombre | Clase | FX | PPC | Rendimiento Galicia
 ```
+
+For existing tabs, set K1 to PPC and L1 to Rendimiento Galicia. The export reads the third price subcolumn as PPC and the monetary amount in the next cell as the bank-reported return. Galicia includes income payments, principal repayments and dividends in this return. Column L preserves the sign and decimal precision without the currency symbol. Missing values and FIMA rows leave these columns blank.
 
 Enable the Sheets API in a Google Cloud project and share only the target spreadsheet with a dedicated service account as Editor. Keep general access Restricted. Set `GOOGLE_SHEETS_ID` to the ID from the Sheet URL and supply a short-lived `GOOGLE_SHEETS_ACCESS_TOKEN` for that service account with the Sheets write scope (`https://www.googleapis.com/auth/spreadsheets`). Run `npm start` (equivalent to `npm run export:sheets`). It appends one row per returned position using the Buenos Aires date and preserves decimal strings. If that date is already in the tab, it skips the holdings write. It skips bank login too when trades export is disabled.
 
