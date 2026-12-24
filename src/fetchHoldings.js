@@ -16,7 +16,7 @@ import { loadHoldingsHtml } from './helpers/loadHoldingsHtml.js';
  * @property {string} quantity Displayed quantity. Preserve its decimal format.
  * @property {string|null} price First displayed price subcolumn. Null if it is empty.
  * @property {string|null} ppc Average purchase price from the third price subcolumn.
- * @property {string|null} rendimiento Bank-reported return, separate from daily variation.
+ * @property {string|null} rendimiento Bank-reported monetary return, separate from daily variation.
  * @property {string|null} marketValue Displayed balance cell. Null if it is empty.
  */
 
@@ -71,15 +71,13 @@ export function parseHoldings(response) {
         throw new Error('Incomplete stock or bond holding row');
       }
       const prices = cells.eq(2).children();
-      // The return cell also contains a monetary amount. Keep only the percentage.
-      const returnCell = cells.eq(3);
-      const percentage = returnCell.children('.column-description');
-      const reportedReturn = (percentage.length ? percentage : returnCell).text().trim();
+      // The amount is direct text. The nested description contains the percentage.
+      const amount = cells.eq(3).contents().filter((_, node) => node.type === 'text').text().trim();
       positions.push({
         ticker, name, group, quantity,
         price:prices.first().text().trim() || null,
         ppc:prices.eq(2).text().trim() || null,
-        rendimiento:/^[+-]?[\d.,]+\s*%$/.test(reportedReturn) ? reportedReturn : null,
+        rendimiento:/^[+-]?\s*(?:\$|ARS)?\s*\d[\d.]*(?:,\d+)?$/.test(amount) ? amount : null,
         marketValue:cells.eq(4).find('.table-detail').first().text().trim() || null
       });
     });

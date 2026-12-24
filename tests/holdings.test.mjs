@@ -27,7 +27,7 @@ const securitiesResponse = JSON.stringify([{desktop:securitiesHtml}, {
   drawer:'<div class="filaTenenciaByA" data-ticker="DRAWER"></div>'
 }]);
 const expectedHoldings = [{ticker:'DEMO', name:'Synthetic & stock', group:'stocks',
-  quantity:'9.007.199.254.740.993,2500', price:'$ 1.234,50', ppc:'$ 900,00', rendimiento:'10%', marketValue:'$ 50.000,00'}];
+  quantity:'9.007.199.254.740.993,2500', price:'$ 1.234,50', ppc:'$ 900,00', rendimiento:'$ 100,00', marketValue:'$ 50.000,00'}];
 
 // Provisional FIMA contract; no real FIMA HTML sample has been supplied.
 const fimaResponse = JSON.stringify([{desktop:`
@@ -53,11 +53,16 @@ test('exports PPC and bank return separately from daily variation after FX', () 
   const {headers, values} = buildHoldingsRows('2026-01-01', {holdings, fima:expectedFima}, 1200);
   assert.deepEqual(headers.slice(9), ['FX', 'PPC', 'Rendimiento Galicia']);
   assert.deepEqual(values[0].slice(9), [1200, '', '']);
-  assert.deepEqual(values[1].slice(9), [1200, '900,00', '-3,50%']);
+  assert.deepEqual(values[1].slice(9), [1200, '900,00', '-35,00']);
+});
+
+test('keeps a zero monetary return when the percentage is missing', () => {
+  const [row] = parseHoldings(securitiesResponse.replace('$ 100,00', '$0,00').replace('10%', ''));
+  assert.equal(row.rendimiento, '$0,00');
 });
 
 test('leaves missing PPC and return empty without substituting daily variation', () => {
-  const [row] = parseHoldings(securitiesResponse.replace('<div>$ 900,00</div>', '').replace('10%', ''));
+  const [row] = parseHoldings(securitiesResponse.replace('<div>$ 900,00</div>', '').replace('$ 100,00', ''));
   assert.equal(row.ppc, null);
   assert.equal(row.rendimiento, null);
 });

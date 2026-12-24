@@ -17,7 +17,7 @@ export function buildHoldingsRows(date, positions, mepFx) {
     return [date, position.ticker ?? '', position.units ?? position.quantity,
       price.replace(currencyPrefix, ''), balance.replace(currencyPrefix, ''),
       currency, position.group, position.name, shareClass, fx,
-      (position.ppc ?? '').replace(currencyPrefix, ''), position.rendimiento ?? ''];
+      (position.ppc ?? '').replace(currencyPrefix, ''), (position.rendimiento ?? '').replace(/^([+-]?)\s*(?:\$|ARS)\s*/, '$1')];
   });
   return {headers, values};
 }
