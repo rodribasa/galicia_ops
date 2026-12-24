@@ -1,3 +1,4 @@
+import { buildHoldingsRows } from '../src/googleSheets/holdingsSheets.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchFima, parseFima } from '../src/fetchFima.js';
@@ -20,7 +21,7 @@ const securitiesResponse = JSON.stringify([{desktop:securitiesHtml}, {
   drawer:'<div class="filaTenenciaByA" data-ticker="DRAWER"></div>'
 }]);
 const expectedHoldings = [{ticker:'DEMO', name:'Synthetic & stock', group:'stocks',
-  quantity:'9.007.199.254.740.993,2500', price:'$ 1.234,50', marketValue:'$ 50.000,00'}];
+  quantity:'9.007.199.254.740.993,2500', price:'$ 1.234,50', ppc:'$ 900,00', rendimiento:'10%', marketValue:'$ 50.000,00'}];
 
 // Provisional FIMA contract; no real FIMA HTML sample has been supplied.
 const fimaResponse = JSON.stringify([{desktop:`
@@ -39,6 +40,20 @@ test('extracts hidden desktop holdings, preserves precision and excludes mobile/
   assert.deepEqual(parseHoldings(securitiesResponse), expectedHoldings);
   const bonds = securitiesResponse.replaceAll('Acciones', 'Bonos');
   assert.equal(parseHoldings(bonds)[0].group, 'bonds');
+});
+
+test('exports PPC and bank return separately from daily variation after FX', () => {
+  const holdings = parseHoldings(securitiesResponse.replace('10%', '-3,50%').replaceAll('Acciones', 'Bonos'));
+  const {headers, values} = buildHoldingsRows('2026-01-01', {holdings, fima:expectedFima}, 1200);
+  assert.deepEqual(headers.slice(9), ['FX', 'PPC', 'Rendimiento Galicia']);
+  assert.deepEqual(values[0].slice(9), [1200, '', '']);
+  assert.deepEqual(values[1].slice(9), [1200, '900,00', '-3,50%']);
+});
+
+test('leaves missing PPC and return empty without substituting daily variation', () => {
+  const [row] = parseHoldings(securitiesResponse.replace('<div>$ 900,00</div>', '').replace('10%', ''));
+  assert.equal(row.ppc, null);
+  assert.equal(row.rendimiento, null);
 });
 
 test('rejects partial, empty and unexpected responses instead of returning incomplete rows', () => {

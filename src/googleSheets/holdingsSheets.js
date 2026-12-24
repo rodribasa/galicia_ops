@@ -1,7 +1,7 @@
 import { fetchPairFx } from '../fetchPairFx.js';
 
 const headers = ['Fecha', 'Ticker', 'Nominales / Cuotapartes', 'Último precio', 'Saldo valorizado',
-  'Moneda', 'Grupo', 'Nombre', 'Clase', 'FX'];
+  'Moneda', 'Grupo', 'Nombre', 'Clase', 'FX', 'PPC', 'Rendimiento Galicia'];
 const currencyPrefix = /^(U\$D|U\$S|US\$|USD|ARS|\$)\s*/i;
 
 export function buildHoldingsRows(date, positions, mepFx) {
@@ -16,7 +16,8 @@ export function buildHoldingsRows(date, positions, mepFx) {
     const fx = {USD:1, ARS:mepFx}[currency] ?? '';
     return [date, position.ticker ?? '', position.units ?? position.quantity,
       price.replace(currencyPrefix, ''), balance.replace(currencyPrefix, ''),
-      currency, position.group, position.name, shareClass, fx];
+      currency, position.group, position.name, shareClass, fx,
+      (position.ppc ?? '').replace(currencyPrefix, ''), position.rendimiento ?? ''];
   });
   return {headers, values};
 }
@@ -44,7 +45,7 @@ export function createHoldingsSheet({spreadsheetId, accessToken, tab = 'Historia
       const mepFx = await fetchPairFx(date, 'USDM_ARS');
       const {values} = buildHoldingsRows(date, await loadPositions(), mepFx);
       const response = await fetch(
-        `${baseUrl}/${range('A:J')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        `${baseUrl}/${range('A:L')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
         {
           method:'POST',
           headers:{...authorization, 'Content-Type':'application/json'},
